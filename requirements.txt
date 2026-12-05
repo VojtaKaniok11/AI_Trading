@@ -1,0 +1,9 @@
+pandas
+mplfinance
+matplotlib
+pyyaml
+python-dotenv
+tzdata
+requests
+MetaTrader5; sys_platform == "win32"
+pytest

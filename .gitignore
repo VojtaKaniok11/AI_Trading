@@ -1,0 +1,11 @@
+.env
+config/ucet.json
+data/
+state/
+logs/
+vystupy/
+journal/*
+!journal/.gitkeep
+.venv/
+__pycache__/
+*.pyc

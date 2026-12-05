@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Write(journal/**)",
+      "Edit(journal/**)",
+      "Write(knowledge/navrhy-lekci.md)",
+      "Edit(knowledge/navrhy-lekci.md)",
+      "Bash(python budik/loty.py:*)",
+      "Bash(python -m budik.loty:*)",
+      "Bash(python budik/grafy.py:*)"
+    ],
+    "deny": [
+      "Write(STRATEGY.md)", "Edit(STRATEGY.md)",
+      "Write(knowledge/analytik/**)", "Edit(knowledge/analytik/**)",
+      "Write(knowledge/lekce.md)", "Edit(knowledge/lekce.md)",
+      "Read(.env)"
+    ]
+  }
+}
