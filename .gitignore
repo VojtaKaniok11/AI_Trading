@@ -9,4 +9,3 @@ journal/*
 .venv/
 __pycache__/
 *.pyc
-config/agresivni_symboly.json
