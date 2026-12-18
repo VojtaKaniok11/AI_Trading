@@ -1,0 +1,67 @@
+# agresivni.yaml – nastavení AGRESIVNÍ verze týmu (čas Europe/Prague).
+# Konzervativní verze (config.yaml, STRATEGY.md) tím není nijak dotčená.
+
+casove_pasmo: Europe/Prague
+
+# Trhy, ze kterých si Analytik každé ráno vybere watchlist (2–4 trhy).
+# kandidati = možné názvy symbolu u brokera (MT5). Použije se první, který existuje (přesně, nebo s příponou, např. XAUUSD.r).
+# bod = „pip“ pro výpočty v bodech (SL, spread, výsledky). spread_bod = ODHAD spreadu v bodech (svíčka = střed ceny).
+# meny = měny, jejichž Red Folder zprávy trh ovlivňují (zakázaná okna). Trh, který u brokera chybí, se přeskočí s varováním.
+trhy:
+  EURUSD: { kandidati: [EURUSD], typ: forex, bod: 0.0001, spread_bod: 1.2, mista: 5, meny: [EUR, USD] }
+  GBPUSD: { kandidati: [GBPUSD], typ: forex, bod: 0.0001, spread_bod: 1.6, mista: 5, meny: [GBP, USD] }
+  USDJPY: { kandidati: [USDJPY], typ: forex, bod: 0.01, spread_bod: 1.5, mista: 3, meny: [USD, JPY] }
+  AUDUSD: { kandidati: [AUDUSD], typ: forex, bod: 0.0001, spread_bod: 1.4, mista: 5, meny: [AUD, USD] }
+  XAUUSD: { kandidati: [XAUUSD, GOLD], typ: kov, bod: 0.1, spread_bod: 3.5, mista: 2, meny: [USD] }
+  NAS100: { kandidati: [NAS100, US100, USTEC, NAS100USD, US100Cash], typ: index, bod: 1.0, spread_bod: 2.0, mista: 1, meny: [USD] }
+  BTCUSD: { kandidati: [BTCUSD, BTCUSDT, BITCOIN], typ: krypto, bod: 1.0, spread_bod: 35, mista: 1, meny: [USD] }
+  ETHUSD: { kandidati: [ETHUSD, ETHUSDT, ETHEREUM], typ: krypto, bod: 0.1, spread_bod: 25, mista: 2, meny: [USD] }
+
+seance:
+  asia: ['01:00', '07:00']           # Asia high/low pro úrovně
+  london: ['08:00', '12:00']         # okno vstupu 1
+  ny: ['13:30', '17:30']             # okno vstupu 2 (US open 14:30–15:30 je uvnitř)
+
+okna_vstupu: [london, ny]
+hlidani: ['07:30', '17:30']          # budík hlídá trh (jako u konzervativní verze: PC do 17:30)
+
+plan:
+  data_rano: '07:20'                 # z jakých dat vzniká ranní balík
+  ranni_priprava: '07:30'
+  # Povinné kontrolní buzení: když do této chvíle nepadl ani `cil_obchodu_min` signál ANO,
+  # Analytik projde celý watchlist a MUSÍ najít nejlepší dostupný setup (nebo zdůvodnit „dnes nic“).
+  kontroly: ['10:00', '14:30', '16:15']
+
+limity:
+  cil_obchodu_min: 1                 # cíl: aspoň 1 obchod za den (kontrolní buzení běží, dokud není splněn)
+  max_obchodu_den: 3                 # tvrdý strop signálů ANO za den
+  max_soucasne: 2                    # nejvýš 2 otevřené obchody najednou, nejvýš 1 na trh
+  max_buzeni_den: 8                  # pojistka na předplatné (ranní příprava se nepočítá)
+  ztraty_konec_dne: 2                # 2 ztráty = konec dne
+  riziko_standard_pct: 0.5
+  riziko_max_pct: 1.0
+
+zpravy:                              # Red Folder (High impact) pro měny trhu
+  nevstupovat_pred_min: 15
+  nevstupovat_po_min: 5
+  zavrit_pred_min: 10                # otevřený obchod se zavře 10 min před zprávou své měny
+
+detektor:                            # rozhoduje JEN o tom, zda vzbudit Analytika
+  start: '07:00'                     # od kdy se hledají sweepy / průrazy úrovní
+  sweep_min_presah_adr: 0.01         # sweep = knot za úroveň aspoň o 1 % ADR20
+  sweep_max_presah_adr: 0.30         # dál než 30 % ADR za úroveň = displacement, ne sweep
+  sweep_platnost_min: 60             # do kdy po sweepu musí 5m svíčka zavřít zpět
+  pruraz_tf: 15m                     # model B: průraz = svíčka 15m zavře tělem za úrovní
+  pruraz_min_adr: 0.03               # aspoň 3 % ADR za úrovní
+  retest_tolerance_adr: 0.04         # retest = cena se vrátí k úrovni na ±4 % ADR
+  retest_platnost_min: 120
+
+claude:
+  model_hlavni_chat: sonnet          # orchestrátor; Analytik = opus, Kritik = sonnet (v souborech agentů)
+  timeout_min: 12
+
+simulace:
+  konec: '22:00'                     # papírové obchody se dohrávají z historie; co je otevřené, zavře se tržně
+
+ucet:
+  zustatek_vychozi: 10000            # když chybí config/ucet.json

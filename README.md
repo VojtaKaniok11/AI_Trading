@@ -12,6 +12,7 @@ Obchody zadávají lidé ručně do MT5. AI běží na předplatném Claude (ž�
 | `CLAUDE.md` | Hlavní chat: kdo je kdo, modely |
 | `TEAM_RULES.md` | Jak tým funguje (rytmus dne, tok setupu, Telegram, limity) |
 | `STRATEGY.md` | Strategie – mění jen lidé |
+| `STRATEGY_AGRESIVNI.md`, `NAVOD_AGRESIVNI.md`, `agresivni/` | **Agresivní verze** (víc trhů vč. krypta, cíl 1–2 obchody denně): strategie, návod, replay do HTML |
 | `KONTRAKT_ANALYTIKA.md` | Formáty souborů mezi agenty a budíkem, platnost kalendáře |
 | `.claude/agents/` | Analytik, Kritik |
 | `.claude/skills/` | `ranni-priprava`, `setup`, `denni-review`, `review-tydne`, `pretrade-check` |
