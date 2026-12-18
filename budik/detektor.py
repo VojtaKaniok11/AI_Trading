@@ -333,6 +333,68 @@ def auto_json(data: dict[str, pd.DataFrame], udalosti: list[Udalost], ted: datet
             "čas potvrzení = uzavření svíčky", "udalosti": zaznamy, "struktura": struktura}
 
 
+# ---------- HTF fakta pro Analytika (D1/4H/1H FVG a 1H MSS) ----------
+
+def _text_casu(c) -> str:
+    return f"{pd.Timestamp(c).tz_convert(PRAHA):%Y-%m-%d %H:%M}"
+
+
+def htf_fvg(m1: pd.DataFrame, ted: datetime, config: dict) -> list[dict]:
+    """D1/4H/1H FVG s jejich skutečným stavem PO vzniku (STRATEGY 3.2).
+
+    Hrana zóny je high/low 3. svíčky, takže ji ta svíčka sama netestuje. Testují ji až svíčky po ní:
+    dotek = knot do zóny, invertovaná = tělo (close) za zónou. Počítají se jen uzavřené svíčky."""
+    min_pip = config["detektor"]["fvg_min_pip"]
+    vysledek = []
+    for tf, pocet in (("D1", 30), ("4H", 60), ("1H", 72)):
+        df = agreguj(m1, tf, ted).tail(pocet)
+        delka = pd.Timedelta(minutes=MINUTY[tf])
+        for f in fvg(df, min_pip.get(tf, 2.0)):
+            po = df.iloc[f["i"] + 2:]
+            byci = f["typ"] == "bycí"
+            dotyk = po[po["low"] <= f["do"]] if byci else po[po["high"] >= f["od"]]
+            inv = po[po["close"] < f["od"]] if byci else po[po["close"] > f["do"]]
+            if not inv.empty:
+                stav = f"INVERTOVANÁ tělem (close) od {_text_casu(inv.index[0] + delka)}"
+            elif dotyk.empty:
+                stav = "NEDOTČENÁ od vzniku"
+            else:
+                stav = (f"TESTOVANÁ {len(dotyk)}× knotem po vzniku, tělo za ní nezavřelo (respektovaná); "
+                        f"první dotek {_text_casu(dotyk.index[0])}, poslední {_text_casu(dotyk.index[-1])}")
+            vysledek.append({
+                "tf": tf, "typ": f["typ"], "od": round(f["od"], 5), "do": round(f["do"], 5),
+                "treti_svicka": _text_casu(df.index[f["i"] + 1]),
+                "vznik_po_zavreni": _text_casu(df.index[f["i"] + 1] + delka),
+                "dotyku_po_vzniku": int(len(dotyk)), "stav": stav})
+    vysledek.sort(key=lambda x: x["vznik_po_zavreni"], reverse=True)
+    return vysledek
+
+
+def mss_1h(m1: pd.DataFrame, ted: datetime, pocet: int = 6) -> list[dict]:
+    """Poslední 1H MSS: první 1H close tělem za posledním potvrzeným swingem (STRATEGY 5.4, pravidlo týmu k biasu)."""
+    df = agreguj(m1, "1H", ted).tail(120)
+    close, nalez, pouzite = df["close"].to_numpy(), [], set()
+    sw = swingy(df)
+    for c in range(len(df)):
+        for typ in ("high", "low"):
+            pred = [s for s in sw if s["typ"] == typ and s["i"] + 1 < c]
+            if not pred or id(pred[-1]) in pouzite:
+                continue
+            s = pred[-1]
+            if (typ == "high" and close[c] > s["cena"]) or (typ == "low" and close[c] < s["cena"]):
+                pouzite.add(id(s))
+                nalez.append({"smer": "BYCI" if typ == "high" else "MEDVEDI", "zavreno": _text_casu(df.index[c] + pd.Timedelta(hours=1)),
+                              "prekonan_swing": f"{s['cena']:.5f} ({_text_casu(s['cas'])})", "close": round(float(close[c]), 5)})
+    return nalez[::-1][:pocet]
+
+
+def htf_json(m1: pd.DataFrame, ted: datetime, config: dict) -> dict:
+    return {"vytvoreno": _text_casu(ted),
+            "pozn": "Mechanicky z uzavřených svíček. FVG je 'respektovaná' jen podle pole stav: testují ji až svíčky PO 3. svíčce "
+                    "(její vlastní high/low je hrana zóny, ne test). 1H MSS = první 1H close tělem za posledním swingem.",
+            "fvg": htf_fvg(m1, ted, config), "mss_1h": mss_1h(m1, ted)}
+
+
 def vychozi_urovne(m1: pd.DataFrame, den: date, od: datetime, config: dict) -> list[dict]:
     """Náhradní úrovně pro testy a replay bez ranní přípravy: Asia H/L + PDH/PDL (SPEC 8)."""
     urovne = []

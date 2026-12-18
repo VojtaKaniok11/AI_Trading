@@ -28,6 +28,19 @@ def nacti_data(config: dict, dni: int = 45):
     try:
         for par in config["data"]["pary"]:
             zdroj.aktualizuj(par)
+        # MT5 u symbolu, na který se dlouho nikdo neptal, napoprvé vrátí stará data (4. 12.: USDCAD/USDSEK do 10:01)
+        for pokus in range(3):
+            konce = {p: zdroj.sklad.posledni_cas(p) for p in config["data"]["pary"]}
+            eur = konce.get("EURUSD")
+            pozde = [p for p, k in konce.items() if eur and (k is None or eur - k > timedelta(minutes=10))]
+            if not pozde:
+                break
+            log.warning("data pozadu za EURUSD: %s – stahuji znovu (pokus %d)", ", ".join(pozde), pokus + 1)
+            time.sleep(3)
+            for par in pozde:
+                zdroj.aktualizuj(par)
+        else:
+            print(f"POZOR: páry stále pozadu za EURUSD: {', '.join(pozde)} – DXY/SMT bude neúplné.")
     finally:
         zdroj.odpoj()
     return zdroj.sklad
@@ -182,11 +195,25 @@ class Budik:
                 self.posli("⚠️ PC se za chvíli vypne, hlídej obchod sám.")
         if not self.beh and ma("review", "denni_review", "18:00"):
             self._spust("denni-review", self.slozka_dne, {"co": "review"})
+            if self.bez_ai:
+                self._posli_denni(ted)
         if ted.weekday() == 4 and not self.beh and hotove.get("review") and ma("tyden", "review_tydne", "18:00"):
             if self.bez_ai:
                 self._posli_shrnuti()
             else:
                 self._spust("review-tydne", self.slozka_dne, {"co": "tyden"})
+
+    def _posli_denni(self, ted: datetime) -> None:
+        """Denní shrnutí jako HTML po review: do shrnuti/den-<datum>/ a na Telegram (SPEC 3.8)."""
+        try:
+            m1 = self._data(ted)["EURUSD"]
+        except Exception as chyba:
+            log.warning("denní shrnutí bez grafu: %s", chyba)
+            m1 = None
+        cesta = shrnuti.vytvor_den(self.slozka_dne, self.den, m1=m1)
+        log.info("denní shrnutí: %s", cesta)
+        if self.bot:
+            self.bot.posli_soubor(cesta, shrnuti.popisek_dne(self.den))
 
     def _posli_shrnuti(self) -> None:
         cesta = shrnuti.vytvor(self.den)
@@ -237,6 +264,7 @@ class Budik:
             self.posli(plan.get("telegram") or f"Plán: {plan.get('verdikt_dne')}")
         elif popis["co"] == "review":
             self.posli(_json(self.slozka_dne / "review.json", {}).get("telegram") or "Denní review hotové.")
+            self._posli_denni(ted)
         elif popis["co"] == "setup":
             self._vyhodnot_signal(popis, ted)
 
@@ -431,8 +459,8 @@ def main() -> None:
             sklad = Sklad()
         data = grafy.priprav_data(sklad, datetime.now(PRAHA), config,
                                   dni=(datetime.now(PRAHA).date() - min(dny)).days + 45)
-        odeslat = None if args.bez_telegramu or args.bez_ai else telegram_bot.posli
-        replay.spust(dny, data, config, args.bez_ai, args.max_buzeni, odeslat)
+        bot = None if args.bez_telegramu or args.bez_ai else telegram_bot.Bot(*telegram_bot.api_z_env())
+        replay.spust(dny, data, config, args.bez_ai, args.max_buzeni, bot)
         return
 
     bot = None

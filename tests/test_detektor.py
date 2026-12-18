@@ -193,3 +193,36 @@ def test_rezim_uroven_budi_uz_pri_sweepu():
 
 def test_opacna_uroven():
     assert [detektor.opacna_uroven(n) for n in ("Asia Low", "London High", "PDH")] == ["Asia High", "London Low", "PDL"]
+
+
+
+def _hodiny(svicky):
+    """1H svíčky (high, low, close) od 2026-11-02 10:00 UTC; 1m řádky jsou konstantní, extrémy v 1. a 2. minutě."""
+    import pandas as pd
+    radky, idx = [], []
+    for n, (h, low, c) in enumerate(svicky):
+        for m in range(60):
+            cena = c if m > 1 else (h if m == 0 else low)
+            radky.append((cena, h if m == 0 else cena, low if m == 1 else cena, c if m == 59 else cena))
+            idx.append(pd.Timestamp("2026-11-02 10:00", tz="UTC") + pd.Timedelta(hours=n, minutes=m))
+    return pd.DataFrame(radky, columns=["open", "high", "low", "close"], index=pd.DatetimeIndex(idx))
+
+
+def _stav(ctvrta):
+    from datetime import datetime
+    from budik import detektor
+    from budik.config import PRAHA, nacti_config
+    m1 = _hodiny([(1.1050, 1.1030, 1.1040), (1.1035, 1.1010, 1.1020), (1.1000, 1.0980, 1.0990), ctvrta, (1.0990, 1.0980, 1.0985)])
+    vys = [f for f in detektor.htf_fvg(m1, datetime(2026, 11, 2, 16, tzinfo=PRAHA), nacti_config())
+           if f["tf"] == "1H" and f["typ"] == "medvědí" and f["do"] == 1.1030]
+    assert len(vys) == 1 and vys[0]["od"] == 1.1000
+    return vys[0]["stav"]
+
+
+def test_htf_fvg_vlastni_extrem_3_svicky_neni_test():
+    assert _stav((1.0995, 1.0985, 1.0990)).startswith("NEDOTČENÁ")
+
+
+def test_htf_fvg_dotek_knotem_je_testovana_a_telo_za_ni_invertovana():
+    assert _stav((1.1010, 1.0985, 1.0990)).startswith("TESTOVANÁ 1×")
+    assert _stav((1.1040, 1.0985, 1.1035)).startswith("INVERTOVANÁ")

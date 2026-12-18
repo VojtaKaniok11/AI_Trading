@@ -155,6 +155,34 @@ def test_mimo_plan_se_jen_zapise_a_nebudi(tmp_path):
     assert hlidani.mimo_plan(m1, plan, ted, CONFIG, stav.novy(), kal, log) == []
 
 
+def _druha_vlna():
+    """Od 09:10 klid nad úrovní, od 09:30 stejná vlna (sweep Asia Low + MSS tělem) podruhé."""
+    klid = [(1.0818, 1.0818, 1.0818, 1.0818)] * 20
+    vlna = []
+    for o, h, low, c in [(1.0810, 1.0812, 1.0806, 1.0808), (1.0808, 1.0814, 1.0807, 1.0809),
+                         (1.0809, 1.0810, 1.0803, 1.0804), (1.0804, 1.0805, 1.0796, 1.0801),
+                         (1.0801, 1.0819, 1.0800, 1.0818)]:
+        vlna += [(o, h, low, c)] + [(c, c, c, c)] * 4
+    return pd.concat([_den_se_sweepem(), svicky(klid + vlna, datetime(2026, 12, 3, 9, 25, tzinfo=PRAHA))])
+
+
+def test_druhy_pokus_je_volitelny(tmp_path):
+    kal = {"datum": "2026-12-03", "stazeno": "2026-12-03T09:08", "chyba": None, "udalosti": [], "zakazana_okna": []}
+    plan = [{"nazev": "Asia Low", "cena": 1.0800, "strana": "sell-side"}]
+    m1 = _druha_vlna()
+
+    def projdi(config):
+        s, log = stav.novy(), tmp_path / f"{id(config)}.csv"
+        prvni = hlidani.kandidati(m1, plan, datetime(2026, 12, 3, 9, 10, tzinfo=PRAHA), config, s, kal, log)
+        druhy = hlidani.kandidati(m1, plan, datetime(2026, 12, 3, 10, 15, tzinfo=PRAHA), config, s, kal, log)
+        return len(prvni), len(druhy), log.read_text(encoding="utf-8")
+
+    vypnuto = projdi(CONFIG | {"detektor": CONFIG["detektor"] | {"druhy_pokus": False}})
+    assert vypnuto[:2] == (1, 0) and "2. pokus" not in vypnuto[2]
+    zapnuto = projdi(CONFIG | {"detektor": CONFIG["detektor"] | {"druhy_pokus": True}})
+    assert zapnuto[:2] == (1, 1) and "2. pokus: kandidát" in zapnuto[2]
+
+
 def test_lekce_opakovaneho_replaye_se_prepisou(tmp_path):
     cesta = tmp_path / "n.md"
     cesta.write_text("# Návrhy\n", encoding="utf-8")

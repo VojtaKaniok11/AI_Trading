@@ -32,13 +32,30 @@ def stahni_feed(url: str, pokusy: int = 3, pauza_s: float = 5) -> list[dict]:
     raise RuntimeError(f"stažení selhalo {pokusy}×: {chyba}")
 
 
+def velikonocni_nedele(rok: int) -> date:
+    a, b, c = rok % 19, rok // 100, rok % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    l = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    mesic, den = divmod(h + l - 7 * ((a + 11 * h + 22 * l) // 451) + 114, 31)
+    return date(rok, mesic, den + 1)
+
+
+def svatek_eurozony(den: date) -> bool:
+    """Dny, kdy je zavřený systém TARGET (ECB), tedy svátek celé eurozóny."""
+    nedele = velikonocni_nedele(den.year)
+    return ((den.month, den.day) in ((1, 1), (5, 1), (12, 25), (12, 26))
+            or den in (nedele - timedelta(days=2), nedele + timedelta(days=1)))
+
+
 def vyber(feed: list[dict]) -> list[dict]:
-    """EUR/USD High + Holiday, čas v Praze, seřazené."""
+    """EUR/USD High + Holiday, čas v Praze, seřazené. Národní svátky v eurozóně se vynechávají."""
     udalosti = []
     for e in feed:
         if e.get("country") not in MENY or e.get("impact") not in DOPADY:
             continue
         cas = datetime.fromisoformat(e["date"]).astimezone(PRAHA)
+        if e["country"] == "EUR" and e["impact"] == "Holiday" and not svatek_eurozony(cas.date()):
+            continue
         nazev = e["title"].strip()
         udalosti.append({"cas_dt": cas, "mena": e["country"], "impact": e["impact"], "nazev": nazev,
                          "fomc": "FOMC" in nazev or "Federal Funds Rate" in nazev})

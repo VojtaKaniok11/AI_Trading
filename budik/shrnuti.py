@@ -1,4 +1,5 @@
-"""Týdenní shrnutí: jeden samostatný `shrnuti/tyden-RRRR-WW/shrnuti.html` (SPEC 3.8).
+"""Shrnutí: týdenní `shrnuti/tyden-RRRR-WW/shrnuti.html` (SPEC 3.8) a denní `shrnuti/den-RRRR-MM-DD/shrnuti.html`
+(po denním review, jde na Telegram; `--den RRRR-MM-DD`).
 
 `python -m budik.shrnuti [--tyden 2026-W49] [--odeslat]`
 
@@ -14,9 +15,11 @@ from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path
 
+from . import loty
 from .config import KOREN, PRAHA
 
 DNY = ("Po", "Út", "St", "Čt", "Pá")
+RIZIKO_PCT = 1.0          # standardní riziko na obchod (TEAM_RULES 7)
 STYL = """
 :root{color-scheme:light dark;--text:#1c2024;--slaby:#667;--pozadi:#fff;--cara:#d9dce1;--sloupec:#3b6fd4;
 --plus:#1f8a5b;--minus:#c2463b}
@@ -183,7 +186,7 @@ def _navrh(b: dict) -> str:
         konec += f" · ZASTARALÝ, neposlán: {e(b['signal'].get('duvod'))}"
     return (f'<div class="karta"><b>{DNY[b["den"].weekday()]} {b["cas"]} · {e(a.get("smer"))} · '
             f'Kritik {e(b["stav"])}</b><br>Entry {e(a.get("entry"))} · SL {e(a.get("sl"))} · TP1 {e(a.get("tp1"))}'
-            f' · TP2 {e(a.get("tp2"))} · {e(a.get("loty"))} lotu<br>Proč: {e(proc)}<br>'
+            f' · TP2 {e(a.get("tp2"))} · {e(a.get("loty"))} lotu<br>Breakeven: po zasažení TP1 posunout SL na entry {e(a.get("entry"))}<br>Proč: {e(proc)}<br>'
             f'Kritik: {e(k.get("duvod_pro_lidi"))}<br>Výsledek: {konec}</div>')
 
 
@@ -318,11 +321,171 @@ def popisek(den: date, koren: Path = KOREN) -> str:
     return f"📊 Týdenní shrnutí EURUSD {dny[0].day}.{dny[0].month}.–{dny[-1].day}.{dny[-1].month}.{replay_}"
 
 
+# ---------- denní shrnutí (po 17:15, na Telegram) ----------
+
+BARVY_STAVU = {"ANO": "var(--plus)", "NE": "var(--minus)", "CEKAT": "#d99a2b", "NIC": "var(--slaby)"}
+
+
+def _min(hm: str) -> int:
+    return int(hm[:2]) * 60 + int(hm[3:5])
+
+
+def _graf_dne(m1, den: date, plan: dict, urovne: list, buzeni: list[dict], mimo: list[str]) -> str:
+    """Cena EURUSD (5m close) 02:00–17:30 s úrovněmi, zakázanými okny, buzením a kandidáty mimo plán."""
+    if m1 is None or m1.empty:
+        return '<p class="slaby">Data cen nejsou k dispozici, graf chybí.</p>'
+    c = m1["close"].tz_convert(PRAHA)
+    c = c[(c.index.date == den) & (c.index.hour * 60 + c.index.minute >= 120)
+          & (c.index.hour * 60 + c.index.minute < 1050)].resample("5min").last().dropna()
+    if c.empty:
+        return '<p class="slaby">Pro tento den nejsou ceny, graf chybí.</p>'
+    ceny = [u["cena"] for u in urovne if c.min() - 0.0015 < u["cena"] < c.max() + 0.0015]
+    lo, hi = min([c.min(), *ceny]), max([c.max(), *ceny])
+    sirka, vyska, ml, mp = 860, 300, 56, 10
+    x = lambda hm: ml + (_min(hm) - 120) / (1050 - 120) * (sirka - ml - mp)
+    y = lambda p: 12 + (hi - p) / ((hi - lo) or 1e-4) * (vyska - 36)
+    casti = []
+    for od, do, *_ in plan.get("zakazana_okna") or []:
+        casti.append(f'<rect x="{x(od):.0f}" y="12" width="{x(do) - x(od):.0f}" height="{vyska - 36}" fill="var(--minus)" opacity=".13"/>')
+    for h in range(2, 18, 2):
+        casti.append(f'<text x="{x(f"{h:02d}:00"):.0f}" y="{vyska - 8}" text-anchor="middle">{h:02d}:00</text>')
+    for u in urovne:
+        if lo <= u["cena"] <= hi:
+            casti.append(f'<line x1="{ml}" x2="{sirka - mp}" y1="{y(u["cena"]):.0f}" y2="{y(u["cena"]):.0f}" stroke="var(--slaby)" stroke-dasharray="4 3"/>'
+                         f'<text x="{ml + 4}" y="{y(u["cena"]) - 3:.0f}" style="font-size:10px">{escape(str(u.get("nazev", ""))[:22])} {u["cena"]:.5f}</text>')
+    body = " ".join(f"{x(f'{t.hour:02d}:{t.minute:02d}'):.1f},{y(v):.1f}" for t, v in c.items())
+    casti.append(f'<polyline points="{body}" fill="none" stroke="var(--sloupec)" stroke-width="1.5"/>')
+    for p in (lo, hi):
+        casti.append(f'<text x="{ml - 4}" y="{y(p) + 4:.0f}" text-anchor="end" style="font-size:10px">{p:.5f}</text>')
+    for b in buzeni:
+        casti.append(f'<line x1="{x(b["cas"]):.0f}" x2="{x(b["cas"]):.0f}" y1="12" y2="{vyska - 24}" stroke="{BARVY_STAVU.get(b["stav"], "var(--slaby)")}" stroke-width="2"/>'
+                     f'<text x="{x(b["cas"]) + 3:.0f}" y="24" style="font-size:10px">{escape(b["stav"])} {b["cas"]}</text>')
+    for hm in mimo:
+        casti.append(f'<path d="M{x(hm):.0f} {vyska - 30} l-5 -9 h10z" fill="#d99a2b"/>')
+    return (f'<svg viewBox="0 0 {sirka} {vyska}" width="{sirka}" role="img" aria-label="Cena EURUSD za den">' + "".join(casti)
+            + '</svg><p class="slaby">Čas Praha. Červeně zakázaná okna, čárkovaně úrovně z plánu, svislá čára = buzení (barva podle verdiktu), '
+              'trojúhelník = kandidát mimo plán.</p>')
+
+
+def _detektor_radky(slozka: Path) -> list[dict]:
+    try:
+        with open(slozka / "detektor.csv", encoding="utf-8", newline="") as f:
+            return list(csv.DictReader(f))
+    except OSError:
+        return []
+
+
+def _loty_mimo(m: dict, ucet: dict) -> str:
+    """Lot, který by vyšel při standardním riziku (TEAM_RULES 7). Jen pro zobrazení."""
+    try:
+        v = loty.spocitej(float(m["entry"]), float(m["sl"]), RIZIKO_PCT, ucet)
+    except (KeyError, ValueError, TypeError):
+        return "—"
+    return f"{v['loty']:.2f}"
+
+
+def _be_mimo(m: dict) -> str:
+    stav = {True: " (aktivoval se)", False: " (neaktivoval se)"}.get(m.get("be_aktivni"), "")
+    return f"po TP1 SL na {m.get('entry')}{stav}"
+
+
+def html_dne(slozka: Path, den: date, vytvoreno: datetime, replay: bool = False, m1=None, spotreba: list[dict] | None = None,
+             ucet: dict | None = None) -> str:
+    plan, review = _json(slozka / "plan.json"), _json(slozka / "review.json")
+    urovne = json.loads(((slozka / "urovne.json").read_text(encoding="utf-8")) or "[]") if (slozka / "urovne.json").exists() else []
+    buzeni, detektor_ = _buzeni(slozka, den), _detektor_radky(slozka)
+    mimo_rad = [r for r in detektor_ if "mimo plán" in (r.get("udalost") or "")]
+    mimo_sim = _mimo_replay(slozka) if replay else []
+    vcera = plan.get("vcera") or {}
+    e = lambda x: escape(str(x if x not in (None, "") else "—"))
+    hlavicka = (f"{DNY[den.weekday()] if den.weekday() < 5 else 'Víkend'} {den.day}.{den.month}.{den.year}"
+                + (" – REPLAY (přehráno zpětně, neobchodováno)" if replay else ""))
+    ranni = _tabulka(["", ""], [[f"<b>{k}</b>", e(plan.get(f))] for k, f in (
+        ("Verdikt", "verdikt_dne"), ("Bias", "bias"), ("If–Then", "if_then"), ("Invalidace", "invalidace"),
+        ("Cíl (DOL)", "dol"), ("Když je cíl vybraný dřív", "po_vybrani_cile"), ("1H MSS k biasu", "bias_mss_1h"))])
+    ranni += _seznam_html([f"{p.get('bod')}: {p.get('proc')}" for p in plan.get("pravidla") or []])
+    vcera_html = (f"<p><b>Včera ({e(vcera.get('den'))}):</b> {e(vcera.get('co_trh_udelal'))}<br>"
+                  f"<b>Platí dnes:</b> {e(vcera.get('co_plati_dnes'))}</p>") if vcera else '<p class="slaby">Ranní plán nezmiňuje včerejšek.</p>'
+    radky_buzeni = [[b["cas"], e((b["udalost"].get("uroven") or (b["udalost"].get("udalost") or {}).get("uroven"))), e(b["stav"]),
+                     e(b["analytik"].get("kratke_proc") or "; ".join(_seznam(b["analytik"].get("co_se_stalo")))),
+                     e(b["kritik"].get("duvod_pro_lidi")), _r(b["vysledek"].get("R"))] for b in buzeni]
+    mimo_tab = (_tabulka(["Čas", "Úroveň", "Směr", "Entry", "SL", "TP1", "TP2", "Breakeven", "Lot", "Konec", "R"],
+                         [[e(m["cas"]), e(m["uroven"]), e(m["smer"]), e(m["entry"]), e(m["sl"]), e(m.get("tp1")),
+                           e(m.get("tp2")), e(_be_mimo(m)), e(_loty_mimo(m, ucet or {})), e(m.get("konec")), _r(m.get("R"))]
+                          for m in mimo_sim])
+                + f'<p class="slaby">Neobchodovalo se. TP1 = 1R, TP2 = 2R, lot při riziku {RIZIKO_PCT} % z config/ucet.json.</p>'
+                ) if replay else _seznam_html([f"{r['cas'][-5:]} {r.get('uroven', '')}: {r.get('udalost', '')}" for r in mimo_rad])
+    navrhy = "".join(_navrh(b) for b in buzeni if b["stav"] in ("ANO", "NE"))
+    spotr = ""
+    if spotreba:
+        spotr = (f'<p class="slaby">Spotřeba dne: {len(spotreba)} spuštění, '
+                 f'≈ {sum(float(r["usd"]) for r in spotreba):.2f} USD (přepočet na ceník API; skutečný limit ukáže /usage).</p>')
+    return f"""<!DOCTYPE html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EURUSD – {den.isoformat()}</title><style>{STYL}</style></head><body>
+<h1>EURUSD – {e(hlavicka)}</h1>
+<p class="slaby">Vytvořeno {vytvoreno:%d.%m.%Y %H:%M}. Zdroj: {escape(slozka.name if replay else 'journal')}.</p>
+<h2>Den v obraze</h2>
+{_graf_dne(m1, den, plan, urovne, buzeni, [r["cas"][-5:] for r in mimo_rad] or [m["cas"] for m in mimo_sim])}
+<h2>Ranní plán</h2>
+{vcera_html}
+{ranni}
+<h2>Buzení a verdikty ({len(buzeni)})</h2>
+{_tabulka(["Čas", "Úroveň", "Verdikt", "Proč (Analytik)", "Kritik", "R"], radky_buzeni, "Detektor nikoho nevzbudil.")}
+{navrhy}
+<h2>Mimo plán (nebudilo)</h2>
+{mimo_tab}
+<h2>Detektor</h2>
+{_tabulka(["Čas", "Úroveň", "Událost", "Budil", "Důvod"], [[e(r.get("cas")), e(r.get("uroven")), e(r.get("udalost")), e(r.get("budil")), e(r.get("duvod"))] for r in detektor_], "Detektor nic nezaznamenal.")}
+<h2>Review dne</h2>
+<pre style="white-space:pre-wrap;font:inherit">{e(review.get("telegram") or "Review chybí.")}</pre>
+<p><b>Detektor:</b> {e(review.get("detektor"))}</p>
+<h2>Návrhy lekcí ke schválení</h2>
+{_seznam_html(_seznam(review.get("navrhy_lekci")), "ol")}
+<p class="slaby">Schvalujete čísly. Bez schválení se nic nezapisuje a Analytik se z nich neučí (čte jen knowledge/lekce.md).</p>
+{spotr}
+</body></html>
+"""
+
+
+def vytvor_den(slozka: Path, den: date, vystup: Path | None = None, replay: bool = False, m1=None,
+               koren: Path = KOREN, ted: datetime | None = None) -> Path:
+    """`slozka` = journal/<den> (živě) nebo journal/replay/<běh>; výchozí výstup shrnuti/den-<den>/shrnuti.html."""
+    cesta = vystup or koren / "shrnuti" / f"den-{den.isoformat()}" / "shrnuti.html"
+    cesta.parent.mkdir(parents=True, exist_ok=True)
+    spotreba = _spotreba(koren / "journal" / ("replay" if replay else "") / "spotreba.csv", den.isoformat(), den.isoformat())
+    cesta.write_text(html_dne(slozka, den, ted or datetime.now(PRAHA), replay, m1, spotreba,
+                              _json(koren / "config" / "ucet.json")), encoding="utf-8")
+    return cesta
+
+
+def popisek_dne(den: date, replay: bool = False) -> str:
+    return f"📋 Denní shrnutí EURUSD {den.day}.{den.month}.{den.year}" + (" (REPLAY)" if replay else "")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Týdenní shrnutí z journalu")
     parser.add_argument("--tyden", help="RRRR-Wčíslo, výchozí je tento týden")
+    parser.add_argument("--den", help="RRRR-MM-DD: denní shrnutí místo týdenního (ze živého journalu)")
+    parser.add_argument("--replay", help="složka journal/replay/<běh> (jen s --den)")
     parser.add_argument("--odeslat", action="store_true", help="poslat soubor do Telegram skupiny")
     args = parser.parse_args()
+    if args.den:
+        d = date.fromisoformat(args.den)
+        slozka = KOREN / "journal" / "replay" / args.replay if args.replay else KOREN / "journal" / d.isoformat()
+        try:
+            from .data import Sklad
+            m1 = Sklad().nacti("EURUSD", datetime.combine(d, datetime.min.time(), PRAHA), datetime.combine(d, datetime.max.time(), PRAHA))
+        except Exception as chyba:
+            print(f"Ceny nejsou k dispozici ({chyba}), graf bude chybět.")
+            m1 = None
+        cesta = vytvor_den(slozka, d, replay=bool(args.replay), m1=m1)
+        print(cesta)
+        if args.odeslat:
+            from . import telegram_bot
+            telegram_bot.Bot(*telegram_bot.api_z_env()).posli_soubor(cesta, popisek_dne(d, bool(args.replay)))
+            print("Odesláno.")
+        return
     if args.tyden:
         rok, tyden = args.tyden.split("-W")
         den = date.fromisocalendar(int(rok), int(tyden), 1)

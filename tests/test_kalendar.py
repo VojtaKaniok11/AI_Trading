@@ -31,11 +31,25 @@ def cas(text):
 def test_sestaveni_dne():
     kal = kalendar.sestav(FEED, cas("2026-12-03 07:00"), "test")
     assert kal["datum"] == "2026-12-03" and kal["stazeno"] == "2026-12-03T07:00" and kal["chyba"] is None
-    assert [u["cas"] for u in kal["udalosti"]] == ["09:00", "14:30", "14:30", "20:00"]
+    assert [u["cas"] for u in kal["udalosti"]] == ["14:30", "14:30", "20:00"]
     assert kal["zakazana_okna"] == [["14:00", "14:40", "USD CPI m/m, USD Core CPI m/m"],
                                     ["19:30", "20:10", "USD Federal Funds Rate"]]
-    assert kal["bank_holiday"] == ["EUR: German Bank Holiday"]
-    assert [u["fomc"] for u in kal["udalosti"]] == [False, False, False, True]
+    assert kal["bank_holiday"] == []
+    assert [u["fomc"] for u in kal["udalosti"]] == [False, False, True]
+
+
+@pytest.mark.parametrize("den, mena, plati", [
+    ("2026-12-08", "EUR", False),     # italský svátek
+    ("2026-05-14", "EUR", False),     # Nanebevstoupení: TARGET otevřený
+    ("2026-04-03", "EUR", True),      # Velký pátek
+    ("2027-03-29", "EUR", True),      # Velikonoční pondělí
+    ("2026-05-01", "EUR", True),
+    ("2026-12-25", "EUR", True),
+    ("2026-11-26", "USD", True),      # americké svátky platí všechny
+])
+def test_bank_holiday_jen_cela_eurozona_nebo_usa(den, mena, plati):
+    feed = [udalost(f"{den}T03:00:00-05:00", mena, "Holiday", "Bank Holiday")]
+    assert bool(kalendar.sestav(feed, cas(f"{den} 07:00"), "t")["bank_holiday"]) is plati
 
 
 def test_rozdilny_letni_cas():

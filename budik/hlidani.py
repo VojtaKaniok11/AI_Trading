@@ -51,8 +51,49 @@ def kandidati(m1: pd.DataFrame, urovne: list[dict], ted: datetime, config: dict,
         popis = "sweep (režim uroven)" if rezim == "uroven" else f"kandidát {u.potvrzeni.typ} {u.potvrzeni.tf}"
         detektor.zapis_csv(log, cas, u.uroven, popis, duvod is None, duvod or "")
         if duvod is None:
+            zaznam["buzeno_cas"] = cas.isoformat()
             budit.append(u)
+    if config["detektor"].get("druhy_pokus", False):
+        for u in urovne:
+            zaznam = stav["urovne"].get(u.get("nazev"), {})
+            if zaznam.get("buzeno_cas") and not zaznam.get("druhy"):
+                dalsi = druhy_pokus(m1, u, zaznam, ted, config, stav, kal, log)
+                if dalsi:
+                    budit.append(dalsi)
     return budit
+
+
+def druhy_pokus(m1: pd.DataFrame, u: dict, zaznam: dict, ted: datetime, config: dict, stav: dict,
+                kal: dict | None, log: Path) -> detektor.Udalost | None:
+    """Volitelný druhý pokus na úrovni, která už jednou vzbudila tým (config detektor.druhy_pokus).
+
+    Nový sweep se počítá, až když cena po prvním buzení zavřela zpět na správnou stranu úrovně
+    (reclaim) a pak ji znovu vybrala. Stejná vlna tedy nebudí podruhé. Nejvýš jeden druhý pokus.
+    """
+    od = datetime.fromisoformat(zaznam["buzeno_cas"])
+    po = m1[(m1.index >= od) & (m1.index + pd.Timedelta(minutes=1) <= ted)]
+    zpet = po[po["close"] < u["cena"]] if u["strana"] == "buy-side" else po[po["close"] > u["cena"]]
+    if zpet.empty:
+        return None
+    nova = {k: v for k, v in u.items() if k != "vybrano"}
+    for e in detektor.vyhodnot(m1, [nova], ted, config, zpet.index[0] + pd.Timedelta(minutes=1)):
+        if e.potvrzeni is None:
+            if e.vyprsel:
+                zaznam["druhy"] = True
+                detektor.zapis_csv(log, ted, e.uroven, "2. pokus: sweep vypršel bez potvrzení", False, "")
+            return None
+        cas = e.potvrzeni.cas
+        if cas > ted:
+            return None
+        zaznam["druhy"] = True
+        if ted - cas > timedelta(minutes=MAX_STARI_KANDIDATA_MIN):
+            duvod = "staré (budík neběžel)"
+        else:
+            duvod = detektor.duvod_nebuzeni(cas, kal, config, stav)
+        detektor.zapis_csv(log, cas, e.uroven, f"2. pokus: kandidát {e.potvrzeni.typ} {e.potvrzeni.tf}",
+                           duvod is None, duvod or "")
+        return e if duvod is None else None
+    return None
 
 
 def mimo_plan(m1: pd.DataFrame, urovne: list[dict], ted: datetime, config: dict, stav: dict,
@@ -78,7 +119,7 @@ def mimo_plan(m1: pd.DataFrame, urovne: list[dict], ted: datetime, config: dict,
         else:
             duvod = detektor.duvod_nebuzeni(cas, kal, config)
         detektor.zapis_csv(log, cas, u.uroven, f"mimo plán: kandidát {u.potvrzeni.typ} {u.potvrzeni.tf}",
-                           False, duvod or "")
+                           False, duvod or "mimo urovne.json, nebudí (v okně, simuluje se; verdikt dne se neuplatňuje)")
         if duvod is None:
             nalez.append(u)
     return nalez

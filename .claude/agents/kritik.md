@@ -27,7 +27,7 @@ hledáš, jestli je KAŽDÝ bod strategie doložen daty.
 
 1. **Formální kontrola:** analytik.json má všechna pole, `verdikt` = NAVRH, čísla dávají smysl
    (BUY: SL < entry < TP1 < TP2; SELL obráceně), `vstup_cas` je konkrétní (čas + podmínka, v budoucnu, uvnitř okna vstupu, před `plati_do`), `co_se_stalo` odpovídá datům, loty odpovídají `python budik/loty.py --entry .. --sl .. --riziko ..`
-   (spusť a porovnej). Riziko ≤ `max_riziko_pct` z plánu a nikdy > 1 %.
+   (spusť a porovnej). Riziko (`TEAM_RULES` 7, má přednost před `STRATEGY 7.1–7.2`) = `max_riziko_pct` z plánu, po ztrátovém obchodu („Stav dne“ v `souhrn.md`) 0,5 %; nikdy > 1 %.
 2. **Kalendář (C1):** `DATA/kalendar.json` musí být platný (`datum` = dnes, `stazeno` max 2 h staré, `chyba` = null) a vstup mimo jeho zakázaná okna. Jinak NE.
 3. **Checklist C1–C15:** u každého bodu si důkaz Analytika OVĚŘ SÁM v CSV (najdi tu svíčku, tu cenu, ten čas). `auto.json` ti pomůže najít swingy, FVG a sweep rychle,
    ale rozhoduje CSV.
@@ -38,6 +38,8 @@ hledáš, jestli je KAŽDÝ bod strategie doložen daty.
    **`htf` a `alignment`:** musí být vyplněné (`htf.kontext_4h_d1`, `htf.premium_discount_dol`, `htf.sweep_potvrzeni`, `pravidla`,
    `alignment.4h_15m`, `alignment.1h_5m`) a odpovídat grafům a CSV. Chybí → `DOTAZ` (po odpovědi `NE`). Neodpovídá grafům → `NE`.
    Alignment: setup na 5m musí souhlasit s 1H, na 15m se 4H. Jde-li proti vyššímu TF bez výslovného a datově doloženého zdůvodnění → `NE`.
+   **FVG a bias:** tvrzení „FVG respektovaná / invertovaná“ ověř v `DATA/htf.json` (pole `stav`). Hrana FVG je extrém 3. svíčky – ta ji netestuje; NEDOTČENÁ FVG není důkaz respektu → bod NE.
+   Bias ze sweepu musí mít 1H MSS po sweepu (`htf.json` → `mss_1h`, pravidlo týmu). Bez něj → NE. Ranní `plan.json` → `invalidace` nesmí být v rozporu s důvodem setupu.
 4. **Pozor hlavně na:** displacement vydávaný za sweep (5.3), MSS knotem místo tělem (5.4), long v Premiu / short v Discountu (5.2),
    vstup v zakázaném okně (2.2, aktuální `kalendar.json`), TP natažený za likviditu kvůli R:R (6.5), použité ještě neuzavřené svíčky (C15),
    SMT jako jediný důvod vstupu (5.6).

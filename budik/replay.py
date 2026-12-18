@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import detektor, grafy, hlidani, kalendar, spoustec, stav as stav_mod
+from . import detektor, grafy, hlidani, kalendar, plan_kontrola, shrnuti, spoustec, stav as stav_mod
 from .config import KOREN, PRAHA, VYSTUPY
 
 KONEC_SIMULACE = "22:00"        # papírové obchody se dohrávají z historie i po vypnutí PC
@@ -95,8 +95,9 @@ def _nacti(cesta: Path):
 
 class Replay:
     def __init__(self, den: date, data: dict, config: dict, bez_ai: bool, max_buzeni: int | None = None,
-                 rezim: str | None = None, koren: Path = KOREN, vypis=print, beh=spoustec.Beh):
-        self.den, self.config, self.bez_ai, self.vypis, self.Beh = den, config, bez_ai, vypis, beh
+                 rezim: str | None = None, koren: Path = KOREN, vypis=print, beh=spoustec.Beh, bot=None):
+        self.den, self.config, self.bez_ai, self.Beh, self.bot = den, config, bez_ai, beh, bot
+        self._vypis = vypis
         if rezim:
             self.config = config | {"detektor": config["detektor"] | {"rezim_buzeni": rezim}}
         if max_buzeni:
@@ -114,6 +115,7 @@ class Replay:
         nazev = nazev if n == 1 else f"{nazev}-{n}"
         self.zaznam = zaklad / nazev
         self.zaznam.mkdir(parents=True)
+        self.sim: datetime | None = None     # simulovaný čas pro deník
         self.tezke = koren / "vystupy" / "replay" / nazev
         self.pracovni = self.tezke / "prace" if bez_ai else izolovana_kopie(den, koren)
         self.den_prace = self.pracovni / "journal" / den.isoformat()
@@ -126,8 +128,38 @@ class Replay:
         self.obchody: list[dict] = []        # otevřené z pohledu simulovaného času
         self.plan: dict = {}
         self.mimo: list[dict] = []           # kandidáti mimo plán se simulovaným výsledkem
+        self.kontrola_planu: list[str] = []
 
     # ---------- pomocné ----------
+
+    def vypis(self, text: str) -> None:
+        """Na obrazovku a do deníku `prubeh.log` (skutečný čas | simulovaný čas | co se stalo)."""
+        self._vypis(text)
+        self.denik(text.strip())
+
+    def denik(self, text: str) -> None:
+        sim = f"{self.sim:%H:%M}" if self.sim else "--:--"
+        with open(self.zaznam / "prubeh.log", "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now(PRAHA):%Y-%m-%d %H:%M:%S} | sim {sim} | {text}\n")
+
+    def tg(self, text: str, soubor: Path | None = None) -> None:
+        """Telegram jako naživo, ale každá zpráva je označená REPLAY. Vše, co odešlo, je v `telegram.log`."""
+        if self.bez_ai or self.bot is None:
+            return
+        hlava = f"🔁 REPLAY {self.den:%d.%m.} (zpětně, NEZADÁVAT)"
+        try:
+            if soubor:
+                self.bot.posli_soubor(soubor, f"{hlava} · {text}")
+            else:
+                self.bot.posli(f"{hlava}\n{text}")
+            stav = "odesláno"
+        except Exception as chyba:              # výpadek Telegramu nesmí shodit replay
+            stav = f"NEODESLÁNO: {chyba}"
+        sim = f"{self.sim:%H:%M}" if self.sim else "--:--"
+        with open(self.zaznam / "telegram.log", "a", encoding="utf-8") as f:
+            f.write(f"--- {datetime.now(PRAHA):%H:%M:%S} (sim {sim}) {stav}\n"
+                    + (f"[soubor {soubor.name}] " if soubor else "") + f"{text}\n")
+        self.denik(f"Telegram {stav}: {(soubor.name + ' ') if soubor else ''}{(text.splitlines() or [""])[0][:80]}")
 
     def _spust(self, skill: str, slozka: Path, ted: datetime) -> dict:
         v = self.Beh(skill, slozka, self.config, koren=self.pracovni, dodatek=dodatek(ted, self.overeno),
@@ -146,8 +178,31 @@ class Replay:
 
     # ---------- průběh ----------
 
+    def _vcerejsi_review(self) -> None:
+        """Do kopie dá review minulého obchodního dne (živé, jinak nejnovější doběhnutý replay s AI) – ráno se na ně Analytik dívá."""
+        for zpet in range(1, 6):
+            d = self.den - timedelta(days=zpet)
+            if d.weekday() > 4:
+                continue
+            kandidati = [self.koren / "journal" / d.isoformat()]
+            kandidati += sorted((p for p in (self.koren / "journal" / "replay").glob(f"{d.isoformat()}*")
+                                 if "bez-ai" not in p.name), reverse=True)
+            for zdroj in kandidati:
+                if (zdroj / "review.json").exists():
+                    cil = self.pracovni / "journal" / d.isoformat()
+                    cil.mkdir(parents=True, exist_ok=True)
+                    for nazev in ("review.json", "review.md"):
+                        if (zdroj / nazev).exists():
+                            shutil.copy2(zdroj / nazev, cil / nazev)
+                    return
+
     def rano(self) -> None:
         ted = hlidani.cas_dne(self.den, self.config["plan"]["grafy_rano"])
+        self.sim = ted
+        self.denik(f"start replaye {self.den} · kalendář: {self.kal_popis}")
+        self.denik("data: " + pokryti_dat(self.data, self.den))
+        if not self.bez_ai:
+            self._vcerejsi_review()
         data = do_casu(self.data, ted)
         kal = cerstvy(self.kal, ted)
         grafy.zapis_json(self.den_prace / "kalendar.json", kal)
@@ -163,6 +218,13 @@ class Replay:
             self.plan = _nacti(self.den_prace / "plan.json")
             self.urovne = _nacti(self.den_prace / "urovne.json")
             self.stav["verdikt_dne"] = self.plan.get("verdikt_dne")
+            htf = _nacti(self.pracovni / "vystupy" / "rano" / self.den.isoformat() / "htf.json")
+            self.kontrola_planu = plan_kontrola.zkontroluj(self.plan, htf if isinstance(htf, dict) else {})
+            (self.zaznam / "plan_kontrola.txt").write_text("\n".join(self.kontrola_planu) or "OK", encoding="utf-8")
+            self.denik(f"plán: {self.plan.get('verdikt_dne')} · bias {self.plan.get('bias')} · úrovní {len(self.urovne)} · "
+                       f"kontrola plánu: {'; '.join(self.kontrola_planu) or 'OK'}")
+            self.tg(str(self.plan.get("telegram") or f"Plán: {self.plan.get('verdikt_dne')}")
+                    + (f"\n⚠️ Kontrola plánu: {'; '.join(self.kontrola_planu)}" if self.kontrola_planu else ""))
         grafy.zapis_json(self.den_prace / "urovne.json", self.urovne)
         self._prenes()
 
@@ -217,8 +279,10 @@ class Replay:
         v = hlidani.vysledek(o)
         self.mimo.append({"cas": f"{u.potvrzeni.cas.astimezone(PRAHA):%H:%M}", "uroven": u.uroven, "smer": u.smer,
                           **{k: o[k] for k in ("entry", "sl", "tp1", "tp2")},
-                          "konec": v["konec"], "R": v["R"]})
+                          "konec": v["konec"], "R": v["R"], "be_aktivni": o["tp1_zasazen"]})
         grafy.zapis_json(self.zaznam / "mimo_plan.json", self.mimo)
+        m = self.mimo[-1]
+        self.denik(f"mimo plán (nebudí): {m['cas']} {m['uroven']} {m['smer']} → {m['konec']} {m['R']} R")
 
     def vzbud(self, udalost: dict, ted: datetime) -> datetime:
         """Jedno buzení: balík dat, tým, vyhodnocení. Vrací simulovaný čas, kdy analýza skončila."""
@@ -246,11 +310,27 @@ class Replay:
         analytik, kritik = _nacti(slozka / "analytik.json"), _nacti(slozka / "kritik.json")
         zaznam |= {"signal": signal, "analytik": analytik, "kritik": kritik, "doruceno": f"{doruceno:%H:%M}"}
         stav = signal.get("stav")
+        self.sim = doruceno
+        self.denik(f"verdikt {nazev}: Analytik {analytik.get('verdikt', '—')} · Kritik {kritik.get('rozhodnuti', '—')} · "
+                   f"signál {stav} · {v['trvani_s']} s ≈ {v['usd']} USD"
+                   + (f" · nesplněno {kritik.get('nesplnene_body')}" if kritik.get("nesplnene_body") else "")
+                   + (f" · proč: {analytik.get('kratke_proc')}" if analytik.get("kratke_proc") else ""))
         if stav == "CEKAT":
             self.stav["cekani"] = hlidani.nove_cekani(signal.get("dalsi_buzeni") or analytik.get("dalsi_buzeni"),
                                                       doruceno, self.config, nazev)
+            self.denik(f"CEKAT: vzbudit při {signal.get('dalsi_buzeni') or analytik.get('dalsi_buzeni')}")
         if stav in ("ANO", "NE"):
             self._simuluj(zaznam, stav, signal.get("obchod") or analytik, ted, doruceno, kal)
+            casy = f"Kandidát {ted:%H:%M}, signál by dorazil v {doruceno:%H:%M}."
+            if stav == "NE":
+                self.tg(f"{casy}\n{signal.get('telegram') or 'Setup zamítnut Kritikem.'}")
+            elif zaznam.get("zastaraly"):
+                self.tg(f"{casy}\n⚠️ Naživo by se NEPOSLAL (ZASTARALÝ): {zaznam['zastaraly']}\n{signal.get('telegram', '')}")
+            else:
+                vys = zaznam.get("vysledek") or {}
+                self.tg(f"{casy}\n{signal.get('telegram', '')}\n(Simulace: {vys.get('konec', '?')}, {vys.get('R', '?')} R)")
+        elif stav == "CHYBA":
+            self.tg(f"⚠️ Buzení {ted:%H:%M} skončilo chybou: {signal.get('chyba')}")
         return doruceno
 
     def _simuluj(self, zaznam: dict, stav: str, obchod: dict, ted, doruceno, kal) -> None:
@@ -286,7 +366,10 @@ class Replay:
         posledni_data = self.data["EURUSD"].index[-1] + timedelta(minutes=1)
         konec = min(konec, posledni_data.to_pydatetime().astimezone(PRAHA))      # data jsou v UTC
         volno, fronta = ted, None            # jako naživo: během analýzy se nové buzení řadí (max 1)
+        self.denik(f"hlídání {ted:%H:%M}–{konec:%H:%M}, úrovně: "
+                   + ", ".join(f"{u.get('nazev')} {u.get('cena')}" for u in self.urovne))
         while ted <= konec:
+            self.sim = ted
             udalost = self.tik(ted) or None
             if udalost:
                 fronta = udalost
@@ -300,6 +383,7 @@ class Replay:
     def review(self) -> None:
         """Večerní review (Sonnet) už smí vidět celý den a výsledky."""
         ted = hlidani.cas_dne(self.den, self.config["plan"]["denni_review"])
+        self.sim = ted
         for b in self.buzeni:
             if "vysledek" in b:
                 grafy.zapis_json(self.den_prace / b["slozka"] / "vysledek.json", b["vysledek"])
@@ -311,13 +395,35 @@ class Replay:
         if radky:
             zapis_lekce(self.koren / "knowledge" / "navrhy-lekci.md", self.den, radky)
         self.navrhy = radky
+        self.tg(str(_nacti(self.den_prace / "review.json").get("telegram") or "Denní review hotové."))
 
     # ---------- souhrn ----------
 
     def zapis_souhrn(self, uroven_pocet: int | None = None) -> Path:
         cesta = self.zaznam / "souhrn.md"
         cesta.write_text(souhrn_dne(self, uroven_pocet), encoding="utf-8")
+        if not self.bez_ai:
+            try:
+                html = shrnuti.vytvor_den(self.zaznam, self.den, self.zaznam / "den.html", replay=True,
+                                          m1=self.data.get("EURUSD"), koren=self.koren)
+                self.tg(shrnuti.popisek_dne(self.den, True), html)
+            except Exception as chyba:      # denní HTML nesmí shodit už hotový replay
+                self.vypis(f"  denní HTML se nepodařilo: {chyba}")
         return cesta
+
+
+def pokryti_dat(data: dict, den: date) -> str:
+    """Do kolika má každý pár svíčky v přehrávaném dni; pár o víc než 10 min za EURUSD je označený (DXY pak chybí)."""
+    konce = {}
+    for par, df in data.items():
+        dnes = df[df.index.tz_convert(PRAHA).date == den]
+        konce[par] = dnes.index[-1].tz_convert(PRAHA) if not dnes.empty else None
+    eur = konce.get("EURUSD")
+    casti = []
+    for par, k in konce.items():
+        pozde = k is None or (eur is not None and (eur - k) > timedelta(minutes=10))
+        casti.append(f"{par} {'CHYBÍ' if k is None else f'{k:%H:%M}'}{' ⚠️' if pozde else ''}")
+    return ", ".join(casti)
 
 
 def zapis_lekce(cesta: Path, den: date, radky: list[str]) -> None:
@@ -459,6 +565,9 @@ def souhrn_dne(r: Replay, uroven_pocet: int | None = None) -> str:
         soucet = sum(v["R"] or 0 for v in obchodovane)
         radky.append(f"- Signály: {len(ano)}, z toho k zadání {len(obchodovane)}: "
                      + (", ".join(v["konec"] for v in obchodovane) or "—") + f" · součet {soucet:+.2f} R")
+        radky.append(f"- Kontrola plánu (budík, bez AI): {'; '.join(r.kontrola_planu) or 'OK'}")
+        radky.append(f"- Data v přehrávaném dni: {pokryti_dat(r.data, r.den)}")
+        radky.append(f"- Deník kroků: prubeh.log · co odešlo na Telegram: telegram.log")
         radky.append(f"- Spotřeba: {len(r.behy)} spuštění, {sum(b['trvani_s'] for b in r.behy)} s, "
                      f"≈ {sum(b['usd'] for b in r.behy):.2f} USD (přepočet na ceník API, na předplatném se neplatí)")
         modely: dict[str, list] = {}
@@ -518,7 +627,7 @@ def tabulka(vysledky: list[tuple[Replay, int]]) -> str:
 
 
 def spust(dny: list[date], data: dict, config: dict, bez_ai: bool, max_buzeni: int | None = None,
-          odeslat=None, koren: Path = KOREN) -> list[Path]:
+          bot=None, koren: Path = KOREN) -> list[Path]:
     vysledky, soubory, behy_dni = [], [], []
     for den in dny:
         if data["EURUSD"].empty or not (data["EURUSD"].index.tz_convert(PRAHA).date == den).any():
@@ -531,21 +640,20 @@ def spust(dny: list[date], data: dict, config: dict, bez_ai: bool, max_buzeni: i
             srovnani.prubeh()
             uroven_pocet = len(srovnani.buzeni)
             shutil.rmtree(srovnani.zaznam)
-        r = Replay(den, data, config, bez_ai, max_buzeni, koren=koren)
+        r = Replay(den, data, config, bez_ai, max_buzeni, koren=koren, bot=bot)
         try:
             r.prubeh()
         except Exception as e:                      # jeden vadný den nesmí zastavit zbytek rozsahu
             print(f"  CHYBA: {type(e).__name__}: {e}")
+            r.denik(f"CHYBA, replay přerušen: {type(e).__name__}: {e}")
+            r.tg(f"⚠️ Replay přerušen chybou: {type(e).__name__}: {e}")
             behy_dni.append((r, f"CHYBA: {e}"))
             continue
         behy_dni.append((r, None))
         soubory.append(r.zapis_souhrn(uroven_pocet))
         vysledky.append((r, uroven_pocet))
         print(f"  → {soubory[-1]}")
-        if odeslat and not bez_ai:
-            ano = sum(b.get("signal", {}).get("stav") == "ANO" for b in r.buzeni)
-            odeslat(f"🔁 REPLAY {den:%d.%m.} (NEOBCHODOVAT): buzení {len(r.buzeni)}, signály {ano}\n"
-                    + str(_nacti(r.den_prace / "review.json").get("telegram", "")))
+        r.denik(f"konec replaye · buzení {len(r.buzeni)} · souhrn {soubory[-1].name}")
     if bez_ai and vysledky:
         cesta = koren / "journal" / "replay" / f"tabulka-bez-ai-{datetime.now(PRAHA):%Y%m%d-%H%M}.md"
         cesta.write_text(tabulka(vysledky), encoding="utf-8")

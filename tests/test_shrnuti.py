@@ -47,3 +47,31 @@ def test_replay_oddelene_od_zivych_cisel(tmp_path):
     zive, replay_ = shrnuti.html(t, datetime(2026, 12, 4, 20, 0, tzinfo=PRAHA)).split('<div class="replay">')
     assert "+2.00 R" not in zive and "+2.00 R" in replay_ and "-1.00 R" not in replay_
     assert "REPLAY" in shrnuti.popisek(PATEK, tmp_path)
+
+
+def test_denni_html_z_journalu(tmp_path):
+    import pandas as pd
+    den = tmp_path / "journal" / "2026-12-04"
+    zapis(den / "plan.json", {"verdikt_dne": "OBCHODOVAT", "bias": "MEDVEDI", "invalidace": "1H nad <1.08365>",
+                              "zakazana_okna": [["14:00", "14:40", "NFP"]], "vcera": {"den": "2026-12-03", "co_trh_udelal": "pokles", "co_plati_dnes": "pozor"},
+                              "pravidla": [{"bod": "3.1", "proc": "x"}]})
+    zapis(den / "urovne.json", [{"par": "EURUSD", "cena": 1.0830, "strana": "buy-side", "nazev": "PDH"}])
+    zapis(den / "review.json", {"telegram": "Review <b>dne</b>", "navrhy_lekci": ["lekce A"], "detektor": "0×"})
+    zapis(den / "0940-abcd" / "udalost.json", {"typ": "kandidat", "uroven": "PDH"})
+    zapis(den / "0940-abcd" / "signal.json", {"stav": "NIC"})
+    (den / "detektor.csv").write_text("cas,uroven,udalost,budil,duvod\n2026-12-04 08:40,Asia Low,mimo plán: kandidát MSS 5m,ne,\n", encoding="utf-8")
+    idx = pd.date_range("2026-12-04 05:00", "2026-12-04 15:00", freq="1min", tz=PRAHA).tz_convert("UTC")
+    m1 = pd.DataFrame({"close": [1.082 + i * 1e-6 for i in range(len(idx))]}, index=idx)
+    cesta = shrnuti.vytvor_den(den, PATEK, m1=m1, koren=tmp_path, ted=datetime(2026, 12, 4, 17, 20, tzinfo=PRAHA))
+    text = cesta.read_text(encoding="utf-8")
+    assert cesta == tmp_path / "shrnuti" / "den-2026-12-04" / "shrnuti.html"
+    assert "<polyline" in text and "Včera (2026-12-03)" in text and "lekce A" in text and "mimo plán" in text
+    assert "&lt;b&gt;dne" in text and "&lt;1.08365&gt;" in text and "http" not in text
+    assert "Detektor nikoho nevzbudil" not in text and "NIC" in text
+    assert shrnuti.popisek_dne(PATEK, True).endswith("(REPLAY)")
+
+
+def test_denni_html_prazdny_den_bez_cen(tmp_path):
+    cesta = shrnuti.vytvor_den(tmp_path / "journal" / "2026-12-04", PATEK, koren=tmp_path)
+    text = cesta.read_text(encoding="utf-8")
+    assert "Detektor nikoho nevzbudil" in text and "graf chybí" in text and "Review chybí" in text

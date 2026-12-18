@@ -36,8 +36,10 @@ Apply these rules to the extracted events:
 
 1. **Bank Holidays (`EUR` or `USD`)**:
    - Look for any `Bank Holiday` entry (categorized under Grey / Non-Economic) on `EUR` or `USD`.
-   - **Rule**: If there is a Bank Holiday on EUR or USD today -> **DO NOT TRADE TODAY (STOPKA)**.
+   - **Rule**: A USD Bank Holiday, or a eurozone-wide EUR one (TARGET closed: 1 Jan, Good Friday, Easter Monday, 1 May, 25-26 Dec) -> **DO NOT TRADE TODAY (STOPKA)**.
+   - Ignore national holidays of single eurozone countries (e.g. Italian Bank Holiday).
 2. **Red Folder News (`EUR` or `USD`)**:
+   - **Risk (`TEAM_RULES.md` 7):** 1 % standard; 0.5 % on any day with a Red Folder event, or after a losing trade that day.
    - Ignore Orange (Medium) and Yellow (Low) folder news.
    - **30 / 10 Minute Window**: Exit any open position at least **30 minutes BEFORE** a Red Folder event, do not open new trades before it, and wait **10 minutes AFTER** the release (`STRATEGY.md` 2.2).
    - **FOMC Day**: Morning / pre-news price action is usually weak as liquidity builds for `14:00 EST` (`20:00 SEČ`) -> skip the pre-news session.

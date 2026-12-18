@@ -3,67 +3,68 @@ casove_pasmo: Europe/Prague
 
 seance:
   # STRATEGY.md neuvádí přesné hodiny Asie – výchozí návrh, POTVRDIT S KOLEGOU.
-  asia:   ["02:00", "06:00"]
-  london: ["08:00", "11:00"]
-  ny:     ["13:00", "16:00"]
-  ny_dst_posun: ["12:00", "15:00"]   # když USA má letní čas a EU ještě/už ne (STRATEGY 1.4)
+  asia: ['02:00', '06:00']
+  london: ['08:00', '11:00']
+  ny: ['13:00', '16:00']
+  ny_dst_posun: ['12:00', '15:00'] # když USA má letní čas a EU ještě/už ne (STRATEGY 1.4)
 
-okna_vstupu: [london, ny]            # vstupy jen tady (STRATEGY 1.4)
-hlidani: ["07:30", "17:30"]          # budík kontroluje trh každou minutu (detektor, obchody); v 17:30 se PC vypíná
+okna_vstupu: [london, ny] # vstupy jen tady (STRATEGY 1.4)
+hlidani: ['07:30', '17:30'] # budík kontroluje trh každou minutu (detektor, obchody); v 17:30 se PC vypíná
 # Papírové obchody, které do vypnutí PC neskončí, se dopočítají ráno z historie.
 
 obchod:
-  spread_odhad_pip: 1.5              # ODHAD spreadu (OANDA TMS). Svíčka = střed: bid = cena − spread/2, ask = cena + spread/2. Do SL a lotů nevstupuje.
-  varovani_pred_zpravou_min: 40      # Red Folder: upozornit tolik minut předem (STRATEGY 2.2: venku nejpozději 30 min před)
-  varovani_konec_pc: "17:15"         # otevřený obchod v tomto čase → „PC se za chvíli vypne, hlídej obchod sám.“
+  spread_odhad_pip: 1.5 # ODHAD spreadu (OANDA TMS). Svíčka = střed: bid = cena − spread/2, ask = cena + spread/2. Do SL a lotů nevstupuje.
+  varovani_pred_zpravou_min: 40 # Red Folder: upozornit tolik minut předem (STRATEGY 2.2: venku nejpozději 30 min před)
+  varovani_konec_pc: '17:15' # otevřený obchod v tomto čase → „PC se za chvíli vypne, hlídej obchod sám.“
 
 plan:
-  kontrola: "06:55"
-  kalendar: "07:00"
-  grafy_rano: "07:25"
-  ranni_priprava: "07:30"
-  grafy_den: "17:10"
-  denni_review: "17:15"
-  review_tydne: "17:20"              # pátek; spustí se hned po doběhnutí denního review
+  kontrola: '06:55'
+  kalendar: '07:00'
+  grafy_rano: '07:25'
+  ranni_priprava: '07:30'
+  grafy_den: '17:10'
+  denni_review: '17:15'
+  review_tydne: '17:20' # pátek; spustí se hned po doběhnutí denního review
 
 limity:
-  max_buzeni_den: 10                 # pojistka; s detektorem se běžně nedosáhne
+  max_buzeni_den: 10 # pojistka; s detektorem se běžně nedosáhne
   max_obchodu_den: 2
-  vyhra_konec_dne: true              # STRATEGY 6.7
+  vyhra_konec_dne: true # STRATEGY 6.7
   ztraty_konec_dne: 2
-  max_riziko_pct: 1.0                # tvrdý strop, loty.py víc nedovolí
+  max_riziko_pct: 1.0 # tvrdý strop, loty.py víc nedovolí
 
 # Detektor (budik/detektor.py) – rozhoduje JEN o tom, zda vzbudit Analytika. Nikdy nenavrhuje obchod.
 detektor:
-  rezim_buzeni: kandidat             # kandidat = sweep úrovně + MSS/IFVG tělem | uroven = budit při každém sweepu (jen pro ladění)
-  tf_potvrzeni: [5m]                 # na kterých TF se hledá MSS / IFVG po sweepu (STRATEGY 1.3, 5.4)
-  sweep_platnost_min: 120            # jak dlouho po sweepu ještě čekat na MSS/IFVG (sweep v 07:20 tak pokryje začátek Londýna)
-  fvg_min_pip: {"1m": 1.0, "5m": 2.0, "15m": 2.0}   # STRATEGY 5.7
+  druhy_pokus: true # true = úroveň, která už jednou budila, smí vzbudit podruhé po novém sweepu (po reclaimu); jinak jen jednou za den
+  rezim_buzeni: kandidat # kandidat = sweep úrovně + MSS/IFVG tělem | uroven = budit při každém sweepu (jen pro ladění)
+  tf_potvrzeni: [5m] # na kterých TF se hledá MSS / IFVG po sweepu (STRATEGY 1.3, 5.4)
+  sweep_platnost_min: 120 # jak dlouho po sweepu ještě čekat na MSS/IFVG (sweep v 07:20 tak pokryje začátek Londýna)
+  fvg_min_pip: { '1m': 1.0, '5m': 2.0, '15m': 2.0 } # STRATEGY 5.7
 
 kalendar:
-  url: "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
-  obnova_min: 60                     # před buzením stáhnout znovu, když je starší (častěji ne – feed by nás zablokoval)
-  max_stari_min: 120                 # starší kalendář = neplatný → Analytik dá NIC, Kritik NE
+  url: 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'
+  obnova_min: 60 # před buzením stáhnout znovu, když je starší (častěji ne – feed by nás zablokoval)
+  max_stari_min: 120 # starší kalendář = neplatný → Analytik dá NIC, Kritik NE
 
 claude:
-  model_hlavni_chat: sonnet          # hlavní chat + denní review. Analytik = opus, Kritik = sonnet (ve svých souborech)
+  model_hlavni_chat: sonnet # hlavní chat + denní review. Analytik = opus, Kritik = sonnet (ve svých souborech)
   timeout_min: 12
-  max_stari_signalu_min: 15          # signál starší než toto od vzniku kandidáta se znovu ověří proti ceně (SPEC 3.4)
+  max_stari_signalu_min: 15 # signál starší než toto od vzniku kandidáta se znovu ověří proti ceně (SPEC 3.4)
 
 telegram:
-  posilat_ne: true                   # krátká info, když Kritik řekne NE
+  posilat_ne: true # krátká info, když Kritik řekne NE
   posilat_cekat: false
 
 data:
-  zdroj: mt5                         # mt5 = MetaTrader 5 na Windows (doporučeno, ceny brokera) | oanda = jen účty MIMO EU
-  pary: [EURUSD, GBPUSD, USDJPY, USDCAD, USDSEK, USDCHF]   # EURUSD obchod, GBPUSD SMT, ostatní pro syntetický DXY
-  mt5_symboly:                       # názvy symbolů u brokera (někdy s příponou, např. EURUSD.r) – doplní Claude Code
+  zdroj: mt5 # mt5 = MetaTrader 5 na Windows (doporučeno, ceny brokera) | oanda = jen účty MIMO EU
+  pary: [EURUSD, GBPUSD, USDJPY, USDCAD, USDSEK, USDCHF] # EURUSD obchod, GBPUSD SMT, ostatní pro syntetický DXY
+  mt5_symboly: # názvy symbolů u brokera (někdy s příponou, např. EURUSD.r) – doplní Claude Code
     EURUSD: EURUSD
     GBPUSD: GBPUSD
     USDJPY: USDJPY
     USDCAD: USDCAD
     USDSEK: USDSEK
     USDCHF: USDCHF
-  mt5_posun_serveru_h: auto          # MT5 vrací čas serveru brokera; auto = podle mt5_cas_serveru + kontrola proti ticku
-  mt5_cas_serveru: Europe/Warsaw     # ověřeno 3. 12. 2026: server OANDA TMS jede v pražském čase vč. evropského letního času
+  mt5_posun_serveru_h: auto # MT5 vrací čas serveru brokera; auto = podle mt5_cas_serveru + kontrola proti ticku
+  mt5_cas_serveru: Europe/Warsaw # ověřeno 3. 12. 2026: server OANDA TMS jede v pražském čase vč. evropského letního času
   interval_ceny_s: 10

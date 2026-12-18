@@ -355,6 +355,7 @@ def balik_rano(slozka: Path, data: dict, ted: datetime, config: dict, kal: dict 
                      auto=par == "EURUSD")
             uloz_csv(df, par, slozka / "ohlc" / f"{par}_{tf}.csv")
     (slozka / "souhrn.md").write_text(souhrn(data["EURUSD"], ted, config, kal), encoding="utf-8")
+    zapis_json(slozka / "htf.json", detektor.htf_json(data["EURUSD"], ted, config))
     return slozka
 
 
@@ -407,6 +408,7 @@ def balik_buzeni(slozka: Path, data: dict, ted: datetime, config: dict, kal: dic
         zacatek = datetime.combine(den, time.fromisoformat(config["hlidani"][0]), PRAHA)
         udalosti = detektor.vyhodnot(eur, sledovane, ted, config, zacatek)
     zapis_json(slozka / "auto.json", detektor.auto_json(data, udalosti, ted, config))
+    zapis_json(slozka / "htf.json", detektor.htf_json(data["EURUSD"], ted, config))
     zapis_json(slozka / "kalendar.json", kal or {"datum": None, "stazeno": None, "chyba": "kalendář chybí"})
     zaznam = zaznam or slozka
     data_cesta = slozka.relative_to(KOREN) if slozka.is_relative_to(KOREN) else slozka

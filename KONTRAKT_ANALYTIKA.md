@@ -97,7 +97,7 @@ V Telegramu se `tp2` jmenuje „Takeprofit“ a `tp1` „BE“ (cena, kde se SL 
 `pravidla` = části STRATEGY.md, podle kterých padlo rozhodnutí; povinné u každého verdiktu (i `NIC`, `CEKAT`) a také v `plan.json`.
 `htf` (kroky 1–3 postupu) a `alignment` jsou povinné u každého verdiktu. Alignment (pravidlo týmu): potvrzení na 5m musí souhlasit s 1H, na 15m se 4H; proti vyššímu TF jen s výslovným zdůvodněním, jinak `NIC`. Kritik oboje ověřuje.
 `prehled_4h` se vyplňuje při každém buzení. „s EURUSD“ = GBPUSD jde stejným směrem, DXY opačným (jeho běžná inverzní vazba); „proti“ = chová se jinak.
-`riziko_pct` = `max_riziko_pct` z `plan.json` (Analytik ho nevolí ani nezvyšuje).
+`riziko_pct` = `max_riziko_pct` z `plan.json`; když `souhrn.md` → „Stav dne“ hlásí ztráty ≥ 1, pak 0.5 (`TEAM_RULES` 7). Jinak ho Analytik nevolí.
 `dalsi_buzeni` jen u CEKAT (max 3 podmínky; budík vzbudí při první splněné). U NIC a NAVRH prázdné.
 
 ## C. Kritik → `SLOZKA/kritik.md` + `SLOZKA/kritik.json`
@@ -134,6 +134,11 @@ V Telegramu se `tp2` jmenuje „Takeprofit“ a `tp1` „BE“ (cena, kde se SL 
  "duvod": "…", "bias": "BYCI | MEDVEDI | NEUTRALNI", "if_then": "…",
  "dol": "Draw on Liquidity: …", "max_riziko_pct": 0.5,
  "pravidla": [{"bod": "3.2", "proc": "…"}],
+ "invalidace": "bias padá, když 1H zavře tělem nad 1.08365",
+ "po_vybrani_cile": "když cena vybere DOL 1.08041 před vstupem: bez obchodu / nový cíl …",
+ "bias_mss_1h": "býčí 1H MSS 06:00: close 1.08410 nad swingem 1.08390 po sweepu PDL 03:10",
+ "fvg_pouzite": [{"tf": "D1", "od": 1.08441, "do": 1.08524, "stav": "NEDOTČENÁ od vzniku"}],
+ "vcera": {"den": "2026-12-03", "co_trh_udelal": "…", "co_plati_dnes": "…"},
  "kalendar_stazeno": "2026-12-03T07:00",
  "asia": {"high": 1.08510, "high_cas": "03:40", "low": 1.08350, "low_cas": "05:15", "vybrano": "nic | high | low | obojí", "pct_adr": 38},
  "zpravy": [["14:30","USD CPI"]], "zakazana_okna": [["14:00","14:40","USD CPI"]], "telegram": "ranní zpráva"}
@@ -143,6 +148,9 @@ V Telegramu se `tp2` jmenuje „Takeprofit“ a `tp1` „BE“ (cena, kde se SL 
  {"par": "EURUSD", "cena": 1.08510, "strana": "buy-side", "nazev": "Asia High", "vybrano": "07:20"}]
 ```
 Detektor hlídá sweep úrovně (sell-side: low < cena, buy-side: high > cena) a pak MSS/IFVG tělem opačným směrem (`budik/SPEC.md` 3.3).
+Ranní pole `invalidace` (jedna věta, v ranním `telegram` doslova), `po_vybrani_cile`, `bias_mss_1h`, `vcera` jsou povinná; `fvg_pouzite` se stavem zkopírovaným z `htf.json`.
+`htf.json` (budík, ve `vystupy/rano/<datum>/` a v balíku buzení) = FVG D1/4H/1H s jejich stavem po vzniku (NEDOTČENÁ / TESTOVANÁ / INVERTOVANÁ) a poslední 1H MSS. Kontroluje ji `python -m budik.plan_kontrola`.
+Pravidlo týmu k biasu (STRATEGY.md se nemění): sweep sám bias nedělá, potřebuje 1H MSS tělem po sweepu; jinak NEUTRÁLNÍ.
 `vybrano` = čas, kdy byla úroveň vybrána už před ranní přípravou (sweep proběhl, detektor čeká jen na potvrzení). Jinak `null` nebo chybí.
 GBPUSD a DXY se sem nedávají – jejich stejnojmenné úrovně počítá budík sám pro SMT.
 

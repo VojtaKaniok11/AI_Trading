@@ -18,6 +18,7 @@ Strategie je `STRATEGY.md`. Tento soubor říká, JAK s ní tým pracuje. Při r
 | 07:30 | Analytik | Ranní příprava: kalendář (2.1–2.3), Asia high/low, London/PDH/PDL, Daily Bias, verdikt dne, úrovně pro budík. Telegram: ranní plán. |
 | 07:30–17:30 | budík | Každou minutu kontroluje trh (detektor). Analytika budí jen při kandidátovi (sweep úrovně + MSS/IFVG tělem) uvnitř okna vstupu `STRATEGY 1.4`. Otevřený obchod se hlídá jen po dobu běhu PC (do 17:30). |
 | 17:15 | hlavní chat (Sonnet) | Denní review → Telegram shrnutí dne. |
+| po denním review (17:15) | Budík, bez AI | Denní shrnutí `shrnuti/den-RRRR-MM-DD/shrnuti.html` (graf dne, plán, buzení, mimo plán, detektor, review, návrhy lekcí) poslané do Telegramu. Ráno Analytik čte včerejší review a zapíše `plan.json` → `vcera`. |
 | pátek po denním review (od 17:20) | Analytik + Kritik | Týdenní review → `shrnuti/tyden-RRRR-WW/shrnuti.html` poslaný do Telegram skupiny, v něm návrhy lekcí. |
 
 Časy jsou v `config/config.yaml`. Okna vstupu bere budík ze `STRATEGY 1.4` (včetně posunu NY při rozdílném přechodu na letní čas).
@@ -49,6 +50,8 @@ Každý návrh s ANO se sleduje do výsledku **i když jste nevstoupili** (papí
 - Max **10 buzení** Analytika za den (config) – pojistka. Po dosažení: Telegram „limit buzení – dnes už jen hlídání otevřeného obchodu“.
 - V zakázaných oknech (`STRATEGY 2.2`, z nejnovějšího kalendáře) se Analytik pro vstup nebudí.
 - Neplatný kalendář (starší než 2 h, není z dneška, chyba stažení) = nebudí se pro vstup, dokud ho budík neobnoví.
+- Bank Holiday (`STRATEGY 2.1`) u EUR platí jen pro svátek celé eurozóny (TARGET zavřený: 1. 1., Velký pátek, Velikonoční pondělí, 1. 5., 25. a 26. 12.).
+  Národní svátky (např. italský) budík do kalendáře nezapisuje. U USD platí každý Bank Holiday. (Rozhodnutí 8. 12. 2026.)
 - Den s verdiktem NEOBCHODOVAT (Bank Holiday, neutrální bias…) → budík jen hlídá případný otevřený obchod a večer pošle review.
 - Modely: Analytik = Opus (úsudek o trhu), Kritik = Sonnet (kontrola checklistu proti datům), hlavní chat a denní review = Sonnet.
   Při buzení se posílají jen 4 obrázky (4H přehled EURUSD + GBPUSD + DXY, EURUSD 1H, EURUSD 15m, EURUSD 5m), zbytek včetně 1m jako čísla v CSV.
@@ -100,7 +103,9 @@ Papírové obchody, které do vypnutí PC neskončí, budík dopočítá ráno z
 Ceny zdroje dat a brokera v MT5 se mohou o pár desetin pipu lišit (u zdroje `mt5` jde přímo o ceny brokera). Rozhoduje MT5 – proto budík výsledek nechá potvrdit.
 
 ## 7. Riziko a loty
-- Riziko podle `STRATEGY 7`: standard 0,5 %, **nikdy víc než 1 %**, ve dny CPI/NFP/ECB max 0,5 %. Hodnotu dne určí ranní plán (`max_riziko_pct`), Analytik ji přes den nemění.
+- **Riziko na obchod** (rozhodnutí týmu 8. 12. 2026, nahrazuje `STRATEGY 7.1–7.2`, dokud ji lidé neupraví): standard **1 %**, nikdy víc.
+  **0,5 %** jen když (a) je ten den Red Folder zpráva EUR/USD, nebo (b) dnes už byl ztrátový obchod („ztráty“ ≥ 1 ve „Stav dne“ v `souhrn.md`).
+  Ranní plán dá `max_riziko_pct` = 0,5 v den s Red Folder, jinak 1,0. Po ztrátě platí 0,5 bez ohledu na plán.
 - Loty počítá **jen** `budik/loty.py` ze zůstatku v `config/ucet.json`, entry a SL. Vždy zaokrouhleno dolů na 0,01.
 - Zůstatek aktualizuje člověk příkazem `/zustatek <číslo>` v Telegramu (ideálně po každém uzavřeném obchodu).
 
